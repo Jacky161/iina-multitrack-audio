@@ -1,4 +1,4 @@
-# IINA Bilingual Audio Plugin — Investigation Notes
+# IINA Multi-Track Audio Plugin — Investigation Notes
 
 Key findings from building the plugin. Focused on what works and what doesn't.
 
@@ -58,22 +58,30 @@ No `global.js` — sidebar is only available in the main entry.
 ### What works
 
 ```
-[aid1]aformat=channel_layouts=mono[mono1];
-[aid2]aformat=channel_layouts=mono[mono2];
-[mono1][mono2]amerge=inputs=2[ao]
+[aid1]aformat=channel_layouts=stereo,volume=1.0000[mix0];
+[aid2]aformat=channel_layouts=stereo,volume=0.8000[mix1];
+[mix0][mix1]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[ao]
 ```
 
-Force each track to mono with `aformat` **before** `amerge`. Without this, `amerge` interleaves two stereo streams into 4 channels that get downmixed, causing volume loss ("background sound").
+- Force each input to stereo with `aformat` so mono, stereo, and surround tracks all negotiate cleanly.
+- `amix` sums every selected track into the same stereo output; there is no channel separation.
+- `normalize=0` keeps the per-track volume levels (and the volume sliders) meaningful. `amix` defaults to normalizing each input by the input count, which would make the mix quieter each time a track is added.
+- `duration=longest` keeps the remaining tracks playing if one ends; `dropout_transition=0` avoids a volume ramp when that happens.
+- With a single selected track, use a direct chain ending in `[ao]` instead of `amix`.
+- FFmpeg auto-inserts resampling/conversion between filters, so tracks with different sample rates, layouts, and sample formats can be mixed.
 
 ### Track selection
 
 - Setting `lavfi-complex` while a normal `aid` is active causes mpv to rewrite the graph labels. Fix: set `mpv.set('aid', 'no')` so `lavfi-complex` owns track selection.
-- On disable: clear filter with `mpv.set('lavfi-complex', '')` and restore `mpv.set('aid', savedAid)`.
-- For same-track selection, use `asplit` to fan out one input (each label can only be used once).
+- On disable: clear the filter with `mpv.set('lavfi-complex', '')` and restore the previously active track with `mpv.set('aid', savedAid)`. Fall back to `auto` if the saved track no longer exists.
 
 ### Mid-playback changes
 
-Setting `lavfi-complex` mid-playback causes a 2-10s forward jump (audio decoder resync). Fix: reload the file via `mpv.command('loadfile', [path, 'replace'])` — the `on_load` hook applies the filter before audio starts, eliminating the jump. Seek back to saved position after reload.
+Setting `lavfi-complex` mid-playback causes a 2-10s forward jump (audio decoder resync). Fix: reload the file via `mpv.command('loadfile', [path, 'replace'])` — the `on_load` hook applies the filter before audio starts, eliminating the jump. Seek back to the saved position after reload, and restore the paused state if needed.
+
+### Per-file persistence
+
+Selections and per-track volumes are saved to `@data/selections.json` keyed by the file path. The graph is rebuilt from the saved state in the `on_load` hook so a remembered mix starts without a silence gap.
 
 ## Sidebar styling (from opensub plugin)
 

@@ -1,70 +1,79 @@
-# IINA Bilingual Audio Plugin
+# IINA Multi-Track Audio Plugin
 
-A plugin for [IINA](https://iina.io/) that lets two people watch the same movie together, each hearing it in their own language — one track plays through the left speaker, the other through the right. Each person uses one earbud, or you split a stereo pair between two listeners.
-
-https://github.com/user-attachments/assets/bf40cb24-82d3-49ca-b407-205ca1497f63
+A plugin for [IINA](https://iina.io/) that plays one or more audio tracks together at the same time. Each selected track is mixed into the same stereo output, so you can listen to a recording's Desktop Audio and Microphone channels simultaneously instead of switching between them.
 
 ## How it works
 
-The plugin uses mpv's [`--lavfi-complex`](https://mpv.io/manual/stable/#options-lavfi-complex) option to build a filter graph that decodes two audio tracks simultaneously and merges them into a stereo stream with track 1 on the left channel and track 2 on the right:
+The plugin uses mpv's [`--lavfi-complex`](https://mpv.io/manual/stable/#options-lavfi-complex) to decode every selected audio track at once and mix them with FFmpeg's [`amix`](https://ffmpeg.org/ffmpeg-filters.html#amix) filter. Each track is converted to stereo first, then a per-track `volume` filter applies the volume slider:
 
 ```
-[aid1]aformat=channel_layouts=mono[mono1];
-[aid2]aformat=channel_layouts=mono[mono2];
-[mono1][mono2]amerge=inputs=2[ao]
+[aid1]aformat=channel_layouts=stereo,volume=1.0000[mix0];
+[aid2]aformat=channel_layouts=stereo,volume=0.8000[mix1];
+[mix0][mix1]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[ao]
 ```
 
-Each track is downmixed to mono first (so `amerge` produces clean 2-channel output without volume loss or channel duplication artifacts).
+All selected tracks play together in both channels — there is no left/right channel separation. When mixing is off, the filter is cleared and normal single-track playback resumes.
 
-When bilingual mode is off, the filter is cleared and normal single-track playback resumes.
+Changing the selection mid-playback reloads the file at the current position so the filter is in place before audio starts, avoiding the audio decoder resync jump. Playback stays paused if it was paused before the reload.
 
 ## Installation
 
 ### Method 1: Download from releases
 
-1. Download `BilingualAudio.iinaplgz` from the [releases page](https://github.com/glechic/iina-bilingual-audio/releases)
+1. Download `MultiTrackAudio.iinaplgz` from the releases page
 2. Open the `.iinaplgz` file with IINA
 3. Restart IINA
+
+If you previously installed the old Bilingual Audio plugin, remove its folder from IINA's plugins directory first.
 
 ### Method 2: From source
 
 1. Clone or download this repository
-2. Copy the `src` folder to the plugins directory as `BilingualAudio.iinaplugin`:
+2. Copy the `src` folder to the plugins directory as `MultiTrackAudio.iinaplugin`:
    ```
-   cp -R src/ ~/Library/Application\ Support/com.colliderli.iina/plugins/BilingualAudio.iinaplugin
+   cp -R src/ ~/Library/Application\ Support/com.colliderli.iina/plugins/MultiTrackAudio.iinaplugin
    ```
 3. Restart IINA
 
 ## Usage
 
-1. Open a video with 2+ audio tracks in IINA
-2. Open the **Bilingual Audio** sidebar (View menu → right sidebar, or the "Show Bilingual Audio" menu item added by the plugin)
-3. Toggle **Bilingual mode** on
-4. Pick which track goes to the **Left channel** and which to the **Right channel**
-5. Toggle off to return to normal single-track playback
+1. Open a video with one or more audio tracks in IINA
+2. Open the **Multi-Track Audio** sidebar (View menu → right sidebar, or the "Show Multi-Track Audio" menu item added by the plugin)
+3. Check the audio tracks you want to hear together
+4. Adjust each track's **Volume** slider to balance the mix
+5. Toggle **Mix audio tracks** on to play them together, or off to return to normal single-track playback
 
-For best results use headphones so the left/right separation is clear.
+You can build a selection while mixing is off; it takes effect when you turn mixing on. The selection and volumes are remembered per file. The plugin menu also includes a checkable list of audio tracks and a `Ctrl+Shift+B` shortcut for toggling the mix.
+
+Since selected tracks are summed, loud tracks can clip when combined. Lower the volume of one or both tracks if the mix sounds distorted.
 
 ## Preferences
 
-Access via **IINA → Preferences → Plugins → Bilingual Audio**:
+Access via **IINA → Preferences → Plugins → Multi-Track Audio**:
 
-- **Auto-show sidebar for files with multiple audio tracks** — automatically reveal the Bilingual Audio sidebar when a file with 2+ audio tracks is opened
+- **Auto-show sidebar for files with multiple audio tracks** — automatically reveal the Multi-Track Audio sidebar when a file with more than one audio track is opened
 
 ## Development
 
-The plugin is plain JavaScript — no build step. Edit the files in `src/` and copy to the plugins directory to test:
+The plugin is plain JavaScript — no build step. Edit the files in `src/` and copy or link them to the plugins directory to test:
 
 ```sh
-cp -R src/ ~/Library/Application\ Support/com.colliderli.iina/plugins/BilingualAudio.iinaplugin
+npm run install-plugin
+```
+
+Or link the source directory for development:
+
+```sh
+/Applications/IINA.app/Contents/MacOS/iina-plugin link "$(pwd)/src"
 ```
 
 Restart IINA after each change.
 
 ## Credits
 
+- Originally built as a bilingual audio plugin by [Sergey Pashkevich](https://github.com/glechic)
 - Built for [IINA](https://iina.io/) media player
-- Uses mpv's [`lavfi-complex`](https://mpv.io/manual/stable/#options-lavfi-complex) and FFmpeg's [`amerge`](https://ffmpeg.org/ffmpeg-filters.html#amerge) / [`aformat`](https://ffmpeg.org/ffmpeg-filters.html#aformat) filters
+- Uses mpv's [`lavfi-complex`](https://mpv.io/manual/stable/#options-lavfi-complex) and FFmpeg's [`amix`](https://ffmpeg.org/ffmpeg-filters.html#amix), [`aformat`](https://ffmpeg.org/ffmpeg-filters.html#aformat), and [`volume`](https://ffmpeg.org/ffmpeg-filters.html#volume) filters
 
 ## Related
 

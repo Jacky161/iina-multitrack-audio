@@ -20,7 +20,6 @@
     p { margin: 0; }
     .small { font-size: 11px; color: rgba(127, 127, 127, 1); }
     .section { margin-bottom: 12px; }
-    .disabled { opacity: 0.4; pointer-events: none; }
     .toggle-row {
       display: flex;
       align-items: center;
@@ -57,142 +56,308 @@
     .toggle-row input[type="checkbox"]:checked::before {
       transform: translateX(16px);
     }
-    .section-title { font-size: 12px; font-weight: 600; margin: 12px 0 2px; }
-    .vol-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-    .vol-row label { width: 50px; flex-shrink: 0; }
-    .vol-row input[type="range"] { flex: 1; }
-    .vol-row .vol-val { width: 36px; text-align: right; flex-shrink: 0; font-size: 11px; }
-    .swap-btn {
-      margin: 12px auto;
-      display: block;
-      padding: 4px 12px;
+    .toggle-row input[type="checkbox"]:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .section-title { font-size: 12px; font-weight: 600; margin: 0; }
+    .track-actions { display: flex; gap: 4px; }
+    .mini-btn {
+      padding: 2px 8px;
       border: 1px solid rgba(127,127,127,0.3);
-      border-radius: 6px;
+      border-radius: 5px;
       background: rgba(127,127,127,0.1);
       cursor: pointer;
       font-family: inherit;
-      font-size: 14px;
+      font-size: 11px;
       color: inherit;
     }
-    .swap-btn:hover { background: rgba(127,127,127,0.18); }
+    .mini-btn:hover { background: rgba(127,127,127,0.18); }
+    .mini-btn:disabled { opacity: 0.4; cursor: default; }
+    .track {
+      padding: 8px 0;
+      border-top: 1px solid rgba(127,127,127,0.2);
+    }
+    .track:first-child { border-top: none; }
+    .track-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .track-row input[type="checkbox"] {
+      margin: 2px 0 0;
+      accent-color: #007aff;
+      flex-shrink: 0;
+    }
+    .track-info { display: flex; flex-direction: column; min-width: 0; }
+    .track-name {
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .track-meta { font-size: 11px; color: rgba(127,127,127,1); margin-top: 1px; }
+    .vol-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 4px 0 0 22px;
+    }
+    .vol-row label { width: 50px; flex-shrink: 0; }
+    .vol-row input[type="range"] { flex: 1; }
+    .vol-row .vol-val { width: 36px; text-align: right; flex-shrink: 0; font-size: 11px; }
+    .track.unselected .vol-row { opacity: 0.4; }
+    .empty { margin-top: 4px; }
+    .status {
+      margin-top: 10px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: rgba(255,59,48,0.12);
+      color: #ff3b30;
+    }
   </style>
 </head>
 <body>
   <div class="section">
     <div class="toggle-row">
-      <span>Bilingual mode</span>
-      <input type="checkbox" id="bilingualToggle">
+      <span>Mix audio tracks</span>
+      <input type="checkbox" id="mixToggle">
     </div>
-    <p class="small">Send one audio track to the left channel and another to the right.</p>
+    <p class="small">Selected tracks play together at the same time.</p>
   </div>
 
   <hr style="border:none; border-top:1px solid rgba(127,127,127,0.2); margin:12px 0;">
 
-  <div class="section disabled" id="channelSection">
-    <p class="section-title" style="margin-top:0;">Left channel</p>
-    <select id="leftSelect"></select>
-    <div class="vol-row">
-      <label class="small">Volume</label>
-      <input type="range" id="vol1Slider" min="0" max="100" value="100">
-      <span class="vol-val" id="vol1Label">100%</span>
+  <div class="section" id="tracksSection">
+    <div class="section-head">
+      <p class="section-title">Audio tracks</p>
+      <div class="track-actions">
+        <button type="button" class="mini-btn" id="selectAllBtn">All</button>
+        <button type="button" class="mini-btn" id="selectNoneBtn">None</button>
+      </div>
     </div>
-
-    <button type="button" class="swap-btn" id="swapBtn">⇅</button>
-
-    <p class="section-title">Right channel</p>
-    <select id="rightSelect"></select>
-    <div class="vol-row">
-      <label class="small">Volume</label>
-      <input type="range" id="vol2Slider" min="0" max="100" value="100">
-      <span class="vol-val" id="vol2Label">100%</span>
-    </div>
+    <div id="trackList"></div>
+    <p class="small empty" id="emptyHint">No audio tracks found.</p>
   </div>
 
+  <p class="small status" id="status" hidden></p>
+
   <script>
+    const mixToggle = document.getElementById('mixToggle');
+    const trackListEl = document.getElementById('trackList');
+    const emptyHint = document.getElementById('emptyHint');
+    const selectAllBtn = document.getElementById('selectAllBtn');
+    const selectNoneBtn = document.getElementById('selectNoneBtn');
+    const statusEl = document.getElementById('status');
+
     let tracks = [];
     let suppressApply = false;
 
-    function populateTracks(list) {
-      tracks = list || [];
-      const l = document.getElementById('leftSelect');
-      const r = document.getElementById('rightSelect');
-      l.innerHTML = '';
-      r.innerHTML = '';
-      const toggle = document.getElementById('bilingualToggle');
-      toggle.disabled = tracks.length < 2;
-      if (tracks.length === 0) return;
-      tracks.forEach((t, i) => {
-        const id = t.id !== undefined ? t.id : (i + 1);
-        const title = t.title || t.lang || id;
-        const text = title;
-        l.add(new Option(text, id));
-        r.add(new Option(text, id));
+    function trackId(track, index) {
+      const id = Number(track.id !== undefined ? track.id : (index + 1));
+      return Number.isFinite(id) ? id : (index + 1);
+    }
+
+    function trackName(track, index) {
+      return track.title || track.lang || ('Track ' + (index + 1));
+    }
+
+    function trackMeta(track) {
+      const parts = [];
+      if (track.title && track.lang && track.lang !== 'und') parts.push(track.lang);
+      if (track.codec) parts.push(String(track.codec).toUpperCase());
+      return parts.join(' · ');
+    }
+
+    function selectedIds() {
+      return Array.from(trackListEl.querySelectorAll('.track-check:checked'))
+        .map((cb) => Number(cb.value))
+        .filter((id) => Number.isFinite(id));
+    }
+
+    function currentVolumes() {
+      const volumes = {};
+      trackListEl.querySelectorAll('.track').forEach((row) => {
+        const id = Number(row.dataset.id);
+        const slider = row.querySelector('.vol-slider');
+        volumes[id] = parseInt(slider.value, 10) / 100;
       });
-      if (tracks.length >= 1) l.value = tracks[0].id || 1;
-      if (tracks.length > 1) r.value = tracks[1].id || 2;
+      return volumes;
+    }
+
+    function updateRows() {
+      trackListEl.querySelectorAll('.track').forEach((row) => {
+        const checkbox = row.querySelector('.track-check');
+        const slider = row.querySelector('.vol-slider');
+        row.classList.toggle('unselected', !checkbox.checked);
+        slider.disabled = !checkbox.checked;
+      });
+
+      const hasTracks = tracks.length > 0;
+      mixToggle.disabled = !hasTracks;
+      selectAllBtn.disabled = !hasTracks;
+      selectNoneBtn.disabled = !hasTracks;
     }
 
     function apply() {
       if (suppressApply) return;
-      const on = document.getElementById('bilingualToggle').checked;
-      const t1 = document.getElementById('leftSelect').value;
-      const t2 = document.getElementById('rightSelect').value;
-      const vol1 = parseInt(document.getElementById('vol1Slider').value) / 100;
-      const vol2 = parseInt(document.getElementById('vol2Slider').value) / 100;
-      document.getElementById('channelSection').classList.toggle('disabled', !on);
+      updateRows();
       if (iina && iina.postMessage) {
         iina.postMessage('apply-mix', {
-          enabled: on,
-          track1Id: parseInt(t1),
-          track2Id: parseInt(t2),
-          vol1: vol1,
-          vol2: vol2
+          enabled: mixToggle.checked,
+          trackIds: selectedIds(),
+          volumes: currentVolumes()
         });
       }
     }
 
-    function restoreSelection(state) {
+    function renderTracks(list) {
+      tracks = Array.isArray(list) ? list : [];
+      trackListEl.innerHTML = '';
+
+      tracks.forEach((track, index) => {
+        const id = trackId(track, index);
+
+        const row = document.createElement('div');
+        row.className = 'track';
+        row.dataset.id = String(id);
+
+        const label = document.createElement('label');
+        label.className = 'track-row';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'track-check';
+        checkbox.value = String(id);
+        checkbox.addEventListener('change', () => {
+          // With no tracks left there is nothing to mix; stop mixing.
+          if (mixToggle.checked && selectedIds().length === 0) {
+            mixToggle.checked = false;
+          }
+          updateRows();
+          apply();
+        });
+
+        const info = document.createElement('span');
+        info.className = 'track-info';
+
+        const name = document.createElement('span');
+        name.className = 'track-name';
+        name.textContent = trackName(track, index);
+
+        const meta = document.createElement('span');
+        meta.className = 'track-meta';
+        meta.textContent = trackMeta(track);
+
+        info.appendChild(name);
+        if (meta.textContent) info.appendChild(meta);
+        label.appendChild(checkbox);
+        label.appendChild(info);
+
+        const volRow = document.createElement('div');
+        volRow.className = 'vol-row';
+
+        const sliderId = 'vol-' + id;
+        const volLabel = document.createElement('label');
+        volLabel.className = 'small';
+        volLabel.htmlFor = sliderId;
+        volLabel.textContent = 'Volume';
+
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.id = sliderId;
+        slider.className = 'vol-slider';
+        slider.min = '0';
+        slider.max = '100';
+        slider.value = '100';
+
+        const volValue = document.createElement('span');
+        volValue.className = 'vol-val';
+        volValue.textContent = '100%';
+
+        slider.addEventListener('input', (e) => {
+          volValue.textContent = e.target.value + '%';
+        });
+        slider.addEventListener('change', apply);
+
+        volRow.appendChild(volLabel);
+        volRow.appendChild(slider);
+        volRow.appendChild(volValue);
+
+        row.appendChild(label);
+        row.appendChild(volRow);
+        trackListEl.appendChild(row);
+      });
+
+      emptyHint.hidden = tracks.length > 0;
+      updateRows();
+    }
+
+    function restoreState(nextState) {
+      if (!nextState) return;
       suppressApply = true;
-      if (state.leftId !== undefined && state.rightId !== undefined) {
-        document.getElementById('leftSelect').value = state.leftId;
-        document.getElementById('rightSelect').value = state.rightId;
-      }
-      document.getElementById('bilingualToggle').checked = !!state.enabled;
-      const v1 = state.vol1 !== undefined ? state.vol1 : 1;
-      const v2 = state.vol2 !== undefined ? state.vol2 : 1;
-      document.getElementById('vol1Slider').value = Math.round(v1 * 100);
-      document.getElementById('vol2Slider').value = Math.round(v2 * 100);
-      document.getElementById('vol1Label').textContent = Math.round(v1 * 100) + '%';
-      document.getElementById('vol2Label').textContent = Math.round(v2 * 100) + '%';
-      document.getElementById('channelSection').classList.toggle('disabled', !state.enabled);
+
+      mixToggle.checked = !!nextState.enabled;
+      const ids = new Set((nextState.trackIds || []).map((id) => Number(id)));
+      const volumes = nextState.volumes || {};
+
+      trackListEl.querySelectorAll('.track').forEach((row) => {
+        const id = Number(row.dataset.id);
+        const checkbox = row.querySelector('.track-check');
+        const slider = row.querySelector('.vol-slider');
+        const volValue = row.querySelector('.vol-val');
+
+        checkbox.checked = ids.has(id);
+
+        const rawVolume = volumes[id] !== undefined ? Number(volumes[id]) : 1;
+        const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 1;
+        const percent = Math.round(volume * 100);
+        slider.value = String(percent);
+        volValue.textContent = percent + '%';
+      });
+
+      updateRows();
       suppressApply = false;
     }
 
-    document.getElementById('bilingualToggle').addEventListener('change', apply);
-    document.getElementById('leftSelect').addEventListener('change', apply);
-    document.getElementById('rightSelect').addEventListener('change', apply);
+    mixToggle.addEventListener('change', apply);
 
-    document.getElementById('swapBtn').addEventListener('click', () => {
-      const l = document.getElementById('leftSelect');
-      const r = document.getElementById('rightSelect');
-      const tmp = l.value;
-      l.value = r.value;
-      r.value = tmp;
+    selectAllBtn.addEventListener('click', () => {
+      trackListEl.querySelectorAll('.track-check').forEach((checkbox) => {
+        checkbox.checked = true;
+      });
+      updateRows();
       apply();
     });
 
-    document.getElementById('vol1Slider').addEventListener('input', (e) => {
-      document.getElementById('vol1Label').textContent = e.target.value + '%';
+    selectNoneBtn.addEventListener('click', () => {
+      trackListEl.querySelectorAll('.track-check').forEach((checkbox) => {
+        checkbox.checked = false;
+      });
+      mixToggle.checked = false;
+      updateRows();
+      apply();
     });
-    document.getElementById('vol1Slider').addEventListener('change', apply);
-    document.getElementById('vol2Slider').addEventListener('input', (e) => {
-      document.getElementById('vol2Label').textContent = e.target.value + '%';
-    });
-    document.getElementById('vol2Slider').addEventListener('change', apply);
 
     if (iina && iina.onMessage) {
-      iina.onMessage('tracks-loaded', (data) => populateTracks(data.tracks));
-      iina.onMessage('selection-restored', (data) => restoreSelection(data));
+      iina.onMessage('tracks-loaded', (data) => renderTracks(data.tracks));
+      iina.onMessage('mix-state', (data) => restoreState(data));
+      iina.onMessage('mix-result', (data) => {
+        if (data && data.success === false) {
+          statusEl.textContent = data.message || 'Could not apply audio mixing';
+          statusEl.hidden = false;
+        } else {
+          statusEl.hidden = true;
+        }
+      });
     }
 
     if (iina && iina.postMessage) {

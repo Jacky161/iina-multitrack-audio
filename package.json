@@ -1,10 +1,10 @@
 {
-  "name": "iina-bilingual-audio",
-  "version": "1.0.0",
-  "description": "A plugin for [IINA](https://iina.io/) that enables bilingual audio playback by mixing multiple audio tracks using mpv's `lavfi-complex` filter.",
+  "name": "iina-multi-track-audio",
+  "version": "0.2.0",
+  "description": "A plugin for [IINA](https://iina.io/) that plays one or more audio tracks together by mixing them with mpv's `lavfi-complex` filter.",
   "main": "src/main.js",
   "scripts": {
-    "install-plugin": "cp -R src ~/Library/Application\\ Support/com.colliderli.iina/plugins/BilingualAudio.iinaplugin",
+    "install-plugin": "rm -rf ~/Library/Application\\ Support/com.colliderli.iina/plugins/MultiTrackAudio.iinaplugin && cp -R src ~/Library/Application\\ Support/com.colliderli.iina/plugins/MultiTrackAudio.iinaplugin",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

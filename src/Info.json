@@ -1,24 +1,22 @@
 {
-  "name": "Bilingual Audio",
+  "name": "Multi-Track Audio",
   "identifier": "com.bilingual-audio.iina-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "Sergey Pashkevich",
     "email": "serg.pash99@gmail.com",
     "url": "https://github.com/glechic/iina-bilingual-audio"
   },
   "entry": "main.js",
-  "description": "Play two audio tracks with left/right channel separation for bilingual playback",
+  "description": "Play one or more audio tracks together at the same time, with per-track volume control",
   "sidebarTab": {
-    "name": "Bilingual Audio"
+    "name": "Multi-Track Audio"
   },
   "preferencesPage": "preferences.html",
   "permissions": [
     "file-system"
   ],
   "allowedDomains": [],
-  "ghRepo": "glechic/iina-bilingual-audio",
-  "ghVersion": 1,
   "preferenceDefaults": {
     "auto_show": false
   }

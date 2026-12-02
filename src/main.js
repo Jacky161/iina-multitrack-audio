@@ -4,14 +4,14 @@ const { core, mpv, sidebar, menu, event, preferences, file, console } = iina;
 
 const state = {
   tracks: [],
-  leftId: null,
-  rightId: null,
-  vol1: 1,
-  vol2: 1,
+  trackIds: [],      // Audio track ids selected for playback
+  volumes: {},       // Track id -> volume (0..1)
   enabled: false,
-  savedAid: null,
+  savedAid: null,    // Track to restore when mixing is turned off
   reloading: false,
+  loadedByHook: false,
   pendingSeek: null,
+  pendingPause: false,
 };
 
 // ─── Persistence ────────────────────────────────────────────────────────────
@@ -36,157 +36,277 @@ function saveSelection(path, selection) {
 }
 
 function loadSelection(path) {
-  return path ? loadAll()[path] || null : null;
+  return path ? normalizeSelection(loadAll()[path] || null) : null;
+}
+
+function clampVolume(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+}
+
+// Accept both the current save format and the old left/right channel format.
+function normalizeSelection(saved) {
+  if (!saved || typeof saved !== 'object') return null;
+
+  const trackIds = [];
+  const volumes = {};
+
+  const addTrack = (value, volume) => {
+    if (value === null || value === undefined || value === '') return;
+    const id = Number(value);
+    if (!Number.isFinite(id) || id <= 0) return;
+    if (!trackIds.includes(id)) trackIds.push(id);
+    if (volume !== undefined) volumes[id] = clampVolume(volume);
+  };
+
+  if (Array.isArray(saved.trackIds)) {
+    saved.trackIds.forEach((id) => addTrack(id));
+  } else {
+    // Migrate a selection saved by the old bilingual (left/right) version.
+    addTrack(saved.leftId, saved.vol1);
+    addTrack(saved.rightId, saved.vol2);
+  }
+
+  if (saved.volumes && typeof saved.volumes === 'object') {
+    Object.keys(saved.volumes).forEach((key) => {
+      const id = Number(key);
+      if (Number.isFinite(id) && id > 0) volumes[id] = clampVolume(saved.volumes[key]);
+    });
+  }
+
+  const enabled = !!saved.enabled && trackIds.length > 0;
+
+  return {
+    enabled,
+    trackIds,
+    volumes,
+    savedAid: enabled && saved.savedAid !== undefined ? saved.savedAid : null,
+  };
 }
 
 function persistCurrent() {
   saveSelection(mpv.getString('path'), {
     enabled: state.enabled,
-    leftId: state.leftId,
-    rightId: state.rightId,
-    vol1: state.vol1,
-    vol2: state.vol2,
+    trackIds: state.trackIds.slice(),
+    volumes: state.volumes,
     savedAid: state.savedAid,
   });
 }
 
 // ─── Filter ─────────────────────────────────────────────────────────────────
 
-function buildFilter(t1, t2, vol1, vol2) {
-  const volL = '[mono1]volume=' + vol1 + '[mono1v];';
-  const volR = '[mono2]volume=' + vol2 + '[mono2v];';
-  const merge = '[mono1v][mono2v]amerge=inputs=2[ao]';
-  if (t1 === t2) {
-    return '[aid' + t1 + ']asplit[a][b];' +
-           '[a]aformat=channel_layouts=mono[mono1];' +
-           '[b]aformat=channel_layouts=mono[mono2];' + volL + volR + merge;
+function inputChain(id, label, volume) {
+  return '[aid' + id + ']aformat=channel_layouts=stereo,volume=' +
+    clampVolume(volume).toFixed(4) + '[' + label + ']';
+}
+
+// Mix every selected track together into a single stereo output. Unlike the
+// old bilingual graph, tracks keep their stereo layout and are summed with
+// amix instead of being split into separate channels.
+function buildFilter(trackIds, volumes) {
+  if (trackIds.length === 0) return '';
+  if (trackIds.length === 1) {
+    return inputChain(trackIds[0], 'ao', volumes[trackIds[0]]);
   }
-  return '[aid' + t1 + ']aformat=channel_layouts=mono[mono1];' +
-         '[aid' + t2 + ']aformat=channel_layouts=mono[mono2];' + volL + volR + merge;
+
+  const chains = trackIds.map((id, i) => inputChain(id, 'mix' + i, volumes[id]));
+  const inputs = trackIds.map((_, i) => '[mix' + i + ']').join('');
+  return chains.join(';') + ';' + inputs +
+    'amix=inputs=' + trackIds.length +
+    ':duration=longest:dropout_transition=0:normalize=0[ao]';
 }
 
 function applyFilter() {
-  mpv.set('lavfi-complex', buildFilter(state.leftId, state.rightId, state.vol1, state.vol2));
+  if (state.trackIds.length === 0) return;
+  mpv.set('lavfi-complex', buildFilter(state.trackIds, state.volumes));
   mpv.set('aid', 'no');
 }
 
 function clearFilter() {
   mpv.set('lavfi-complex', '');
-  if (state.savedAid !== null) {
-    mpv.set('aid', state.savedAid);
-    state.savedAid = null;
+
+  if (state.savedAid !== null && state.savedAid !== undefined) {
+    const saved = String(state.savedAid);
+    const valid = saved === 'auto' ||
+      state.tracks.some((t) => String(t.id) === saved);
+    mpv.set('aid', valid ? saved : 'auto');
+  } else if (mpv.getString('aid') === 'no') {
+    mpv.set('aid', 'auto');
   }
+  state.savedAid = null;
 }
 
-// ─── Bilingual on/off ───────────────────────────────────────────────────────
+// ─── Mixing on/off ──────────────────────────────────────────────────────────
 
-function enableBilingual(t1, t2, vol1, vol2) {
-  console.log('Enable bilingual: left=' + t1 + ' right=' + t2 + ' vol1=' + vol1 + ' vol2=' + vol2);
-  if (state.savedAid === null) state.savedAid = mpv.getString('aid');
+function sanitizeTrackIds(ids) {
+  const available = new Set(state.tracks.map((t) => Number(t.id)));
+  const selected = new Set();
 
-  state.leftId = t1;
-  state.rightId = t2;
-  state.vol1 = vol1;
-  state.vol2 = vol2;
+  (Array.isArray(ids) ? ids : []).forEach((value) => {
+    const id = Number(value);
+    if (Number.isFinite(id) && available.has(id)) selected.add(id);
+  });
+
+  // Keep the track order shown in the sidebar / menu.
+  return state.tracks.map((t) => Number(t.id)).filter((id) => selected.has(id));
+}
+
+function sanitizeVolumes(volumes) {
+  const result = {};
+  if (!volumes || typeof volumes !== 'object') return result;
+
+  Object.keys(volumes).forEach((key) => {
+    const id = Number(key);
+    if (Number.isFinite(id) && id > 0) result[id] = clampVolume(volumes[key]);
+  });
+  return result;
+}
+
+function defaultTrackIds() {
+  if (state.tracks.length === 0) return [];
+
+  const active = Number(mpv.getString('aid'));
+  if (Number.isFinite(active) && state.tracks.some((t) => Number(t.id) === active)) {
+    return [active];
+  }
+  return [Number(state.tracks[0].id)];
+}
+
+function activateMix(trackIds, volumes) {
+  const ids = sanitizeTrackIds(trackIds);
+  if (ids.length === 0) {
+    deactivateMix();
+    return;
+  }
+
+  if (state.savedAid === null) {
+    const aid = mpv.getString('aid');
+    state.savedAid = aid && aid !== 'no' ? aid : null;
+  }
+
+  state.trackIds = ids;
+  state.volumes = sanitizeVolumes(volumes);
   state.enabled = true;
 
-  // Mid-playback: reload so the on_load hook applies the filter before audio
-  // starts, avoiding the audio decoder resync jump.
+  // Persist first: the reload below reads this file from the on_load hook.
+  persistCurrent();
+
+  // Mid-playback: reload so the filter is in place before audio starts,
+  // avoiding the decoder resync jump caused by changing lavfi-complex.
   const pos = mpv.getNumber('time-pos');
   const path = mpv.getString('path');
   if (Number.isFinite(pos) && pos > 0 && path && !state.reloading) {
-    console.log('Mid-playback reload at pos=' + pos);
+    console.log('Mid-playback reload for audio mix at pos=' + pos);
     state.reloading = true;
     state.pendingSeek = pos;
+    state.pendingPause = !!mpv.getFlag('pause');
     mpv.command('loadfile', [path, 'replace']);
   } else {
     applyFilter();
   }
+
   refreshMenu();
 }
 
-function disableBilingual() {
-  console.log('Disable bilingual');
+function deactivateMix() {
+  console.log('Disable audio mixing');
   clearFilter();
   state.enabled = false;
+  persistCurrent();
   refreshMenu();
 }
 
-function toggleBilingual() {
-  if (state.tracks.length < 2) return;
+function toggleMix() {
+  if (state.tracks.length === 0) return;
+
   if (state.enabled) {
-    disableBilingual();
-    saveSelection(mpv.getString('path'), { enabled: false });
-    notifySidebar();
+    deactivateMix();
   } else {
-    if (state.leftId === null) state.leftId = state.tracks[0].id;
-    if (state.rightId === null) state.rightId = state.tracks[1].id;
-    enableBilingual(state.leftId, state.rightId, state.vol1, state.vol2);
-    persistCurrent();
-    notifySidebar();
+    const ids = state.trackIds.length > 0 ? state.trackIds : defaultTrackIds();
+    if (ids.length === 0) return;
+    activateMix(ids, state.volumes);
   }
+  notifySidebar();
 }
 
-function swapChannels() {
-  if (!state.enabled) return;
-  console.log('Swap channels: ' + state.leftId + ' <-> ' + state.rightId);
-  [state.leftId, state.rightId] = [state.rightId, state.leftId];
-  enableBilingual(state.leftId, state.rightId, state.vol1, state.vol2);
+function toggleTrackSelection(id) {
+  const numericId = Number(id);
+  if (!Number.isFinite(numericId)) return;
+
+  const ids = state.trackIds.slice();
+  const index = ids.indexOf(numericId);
+  if (index >= 0) {
+    ids.splice(index, 1);
+  } else {
+    ids.push(numericId);
+  }
+
+  state.trackIds = sanitizeTrackIds(ids);
+
+  if (state.enabled) {
+    if (state.trackIds.length === 0) {
+      deactivateMix();
+    } else {
+      activateMix(state.trackIds, state.volumes);
+    }
+  } else {
+    persistCurrent();
+    refreshMenu();
+  }
+  notifySidebar();
+}
+
+// Update the saved track selection while mixing stays off.
+function updateMixSelection(trackIds, volumes) {
+  state.trackIds = sanitizeTrackIds(trackIds);
+  state.volumes = sanitizeVolumes(volumes);
   persistCurrent();
+  refreshMenu();
   notifySidebar();
 }
 
 // ─── Sidebar sync ───────────────────────────────────────────────────────────
 
 function notifySidebar() {
-  sidebar.postMessage('selection-restored', {
+  sidebar.postMessage('mix-state', {
     enabled: state.enabled,
-    leftId: state.leftId,
-    rightId: state.rightId,
-    vol1: state.vol1,
-    vol2: state.vol2,
+    trackIds: state.trackIds,
+    volumes: state.volumes,
   });
 }
 
 // ─── Menu ───────────────────────────────────────────────────────────────────
 
-const toggleMenu = menu.item('Toggle Bilingual Mode', toggleBilingual, { keyBinding: 'Ctrl+Shift+B' });
-const swapMenu = menu.item('Swap Left/Right', swapChannels, { enabled: false });
+const toggleMenu = menu.item('Toggle Audio Mixing', toggleMix, { keyBinding: 'Ctrl+Shift+B' });
+
+function trackLabel(track, index) {
+  const title = track.title || track.lang || ('Track ' + (index + 1));
+  const details = [];
+  if (track.title && track.lang && track.lang !== 'und') details.push(track.lang);
+  if (track.codec) details.push(String(track.codec).toUpperCase());
+  return details.length > 0 ? title + ' (' + details.join(', ') + ')' : title;
+}
 
 function buildMenu() {
   menu.removeAllItems();
   menu.addItem(toggleMenu);
-  menu.addItem(menu.item('Show Bilingual Audio', () => sidebar.show()));
+  menu.addItem(menu.item('Show Multi-Track Audio', () => sidebar.show()));
 
-  const hasTracks = state.tracks.length >= 2;
-  const leftMenu = menu.item('Left Channel', null, { enabled: hasTracks && state.enabled });
-  const rightMenu = menu.item('Right Channel', null, { enabled: hasTracks && state.enabled });
-
-  state.tracks.forEach((t) => {
-    const id = t.id;
-    const title = t.title || t.lang || String(id);
-    leftMenu.addSubMenuItem(menu.item(title, () => {
-      state.leftId = id;
-      if (state.enabled) { enableBilingual(state.leftId, state.rightId, state.vol1, state.vol2); persistCurrent(); notifySidebar(); }
-      else buildMenu();
-    }, { selected: id === state.leftId }));
-    rightMenu.addSubMenuItem(menu.item(title, () => {
-      state.rightId = id;
-      if (state.enabled) { enableBilingual(state.leftId, state.rightId, state.vol1, state.vol2); persistCurrent(); notifySidebar(); }
-      else buildMenu();
-    }, { selected: id === state.rightId }));
+  const tracksMenu = menu.item('Audio Tracks', null, { enabled: state.tracks.length > 0 });
+  state.tracks.forEach((t, index) => {
+    const id = Number(t.id);
+    tracksMenu.addSubMenuItem(menu.item(trackLabel(t, index), () => {
+      toggleTrackSelection(id);
+    }, { selected: state.trackIds.includes(id) }));
   });
 
-  menu.addItem(leftMenu);
-  menu.addItem(swapMenu);
-  menu.addItem(rightMenu);
+  menu.addItem(tracksMenu);
   menu.forceUpdate();
 }
 
 function refreshMenu() {
   toggleMenu.selected = state.enabled;
-  toggleMenu.enabled = state.tracks.length >= 2;
-  swapMenu.enabled = state.enabled;
+  toggleMenu.enabled = state.tracks.length > 0;
   buildMenu();
 }
 
@@ -203,23 +323,50 @@ function getAudioTracks() {
 
 // ─── Hooks & events ─────────────────────────────────────────────────────────
 
-// Apply saved bilingual selection before playback starts (no silence gap).
+// Restore the saved selection for a path and apply the filter if it was on.
+// Used by on_load (before playback starts) and by the file-loaded fallback.
+function restoreSavedState(path) {
+  const saved = loadSelection(path);
+  console.log('Restore saved state: ' + (saved ? 'saved=' + JSON.stringify(saved) : 'no saved state'));
+
+  const wasEnabled = state.enabled;
+
+  if (saved) {
+    state.trackIds = saved.trackIds;
+    state.volumes = saved.volumes;
+    state.savedAid = saved.savedAid;
+    state.enabled = saved.enabled;
+
+    if (state.enabled) {
+      applyFilter();
+      console.log('Audio mixing enabled from saved state');
+    } else if (wasEnabled) {
+      mpv.set('lavfi-complex', '');
+      mpv.set('aid', 'auto');
+    }
+  } else {
+    state.trackIds = [];
+    state.volumes = {};
+    state.savedAid = null;
+    state.enabled = false;
+    if (wasEnabled) {
+      mpv.set('lavfi-complex', '');
+      mpv.set('aid', 'auto');
+    }
+  }
+
+  return saved;
+}
+
+// Apply a saved mix before playback starts (no silence gap / resync jump).
 mpv.addHook('on_load', 50, (next) => {
   try {
-    const saved = loadSelection(mpv.getString('path'));
-    console.log('on_load hook: ' + (saved ? 'saved=' + JSON.stringify(saved) : 'no saved state'));
-    if (saved && saved.enabled && saved.leftId !== undefined && saved.rightId !== undefined) {
-      state.leftId = saved.leftId;
-      state.rightId = saved.rightId;
-      state.vol1 = saved.vol1 !== undefined ? saved.vol1 : 1;
-      state.vol2 = saved.vol2 !== undefined ? saved.vol2 : 1;
-      state.savedAid = saved.savedAid !== undefined ? saved.savedAid : null;
-      applyFilter();
-      state.enabled = true;
-      console.log('on_load: bilingual enabled in hook');
-    }
+    restoreSavedState(mpv.getString('path'));
+    state.loadedByHook = true;
   } catch (e) {
     console.log('on_load hook error:', e);
+    state.enabled = false;
+    state.loadedByHook = false;
   }
   state.reloading = false;
   next();
@@ -229,36 +376,57 @@ event.on('mpv.file-loaded', () => {
   console.log('File loaded');
   state.reloading = false;
 
+  // The on_load hook normally restores state before playback starts. If it
+  // did not run (for example during plugin startup), restore it here instead.
+  if (!state.loadedByHook) {
+    console.log('on_load hook did not run; restoring saved state from file-loaded');
+    try {
+      restoreSavedState(mpv.getString('path'));
+    } catch (e) {
+      console.log('file-loaded restore error:', e);
+    }
+  }
+  state.loadedByHook = false;
+
   if (state.pendingSeek !== null) {
     const seekTo = state.pendingSeek;
+    const shouldPause = state.pendingPause;
     state.pendingSeek = null;
-    try { mpv.command('seek', [String(seekTo), 'absolute', 'exact']); } catch (e) {}
+    state.pendingPause = false;
+    try { mpv.command('seek', [String(seekTo), 'absolute', 'exact']); } catch {}
+    if (shouldPause) {
+      try { mpv.set('pause', true); } catch {}
+    }
   }
 
   state.tracks = getAudioTracks();
   console.log('Audio tracks: ' + state.tracks.length);
 
-  if (state.tracks.length < 2 && state.enabled) {
-    console.log('Only one track, disabling bilingual');
-    disableBilingual();
-    saveSelection(mpv.getString('path'), { enabled: false });
-    notifySidebar();
+  const available = new Set(state.tracks.map((t) => Number(t.id)));
+  const validIds = state.trackIds.map(Number).filter((id) => available.has(id));
+  const selectionChanged = validIds.length !== state.trackIds.length;
+
+  if (state.enabled && validIds.length === 0) {
+    console.log('Selected audio tracks are no longer available, disabling mix');
+    clearFilter();
+    state.enabled = false;
+  } else if (state.enabled && selectionChanged) {
+    state.trackIds = validIds;
+    applyFilter();
   }
 
-  if (state.tracks.length > 1) {
-    sidebar.postMessage('tracks-loaded', { tracks: state.tracks });
-    const saved = loadSelection(mpv.getString('path'));
-    if (saved) {
-      sidebar.postMessage('selection-restored', saved);
-      if (saved.enabled && !state.enabled) {
-        state.savedAid = saved.savedAid !== undefined ? saved.savedAid : null;
-        enableBilingual(saved.leftId, saved.rightId, saved.vol1 || 1, saved.vol2 || 1);
-      }
-    }
-    if (preferences.get('auto_show')) sidebar.show();
-  } else {
-    sidebar.postMessage('tracks-loaded', { tracks: [] });
+  if (selectionChanged) {
+    state.trackIds = validIds;
+    persistCurrent();
   }
+
+  if (state.trackIds.length === 0 && state.tracks.length > 0) {
+    state.trackIds = defaultTrackIds();
+  }
+
+  sidebar.postMessage('tracks-loaded', { tracks: state.tracks });
+  notifySidebar();
+  if (state.tracks.length > 1 && preferences.get('auto_show')) sidebar.show();
   refreshMenu();
 });
 
@@ -268,25 +436,36 @@ event.on('iina.window-loaded', () => {
 
   sidebar.onMessage('apply-mix', (data) => {
     try {
-      if (data.enabled) {
-        enableBilingual(data.track1Id, data.track2Id, data.vol1 || 1, data.vol2 || 1);
-        persistCurrent();
-        sidebar.postMessage('mix-result', { success: true, message: 'Bilingual on' });
+      if (data && data.enabled) {
+        let ids = sanitizeTrackIds(data.trackIds);
+        if (ids.length === 0) ids = defaultTrackIds();
+        if (ids.length === 0) throw new Error('No audio track selected');
+
+        activateMix(ids, data.volumes);
+        notifySidebar();
+        sidebar.postMessage('mix-result', { success: true, message: 'Audio mixing on' });
       } else {
-        disableBilingual();
-        saveSelection(mpv.getString('path'), { enabled: false });
-        sidebar.postMessage('mix-result', { success: true, message: 'Bilingual off' });
+        const ids = sanitizeTrackIds(data ? data.trackIds : []);
+        const volumes = data ? data.volumes : {};
+
+        if (state.enabled) {
+          state.trackIds = ids;
+          state.volumes = sanitizeVolumes(volumes);
+          deactivateMix();
+          notifySidebar();
+        } else {
+          updateMixSelection(ids, volumes);
+        }
+        sidebar.postMessage('mix-result', { success: true, message: 'Audio mixing off' });
       }
     } catch (e) {
+      console.log('apply-mix error:', e);
       sidebar.postMessage('mix-result', { success: false, message: 'Error: ' + e });
     }
   });
 
   sidebar.onMessage('sidebar-ready', () => {
-    if (state.tracks.length > 0) {
-      sidebar.postMessage('tracks-loaded', { tracks: state.tracks });
-      const saved = loadSelection(mpv.getString('path'));
-      if (saved) sidebar.postMessage('selection-restored', saved);
-    }
+    sidebar.postMessage('tracks-loaded', { tracks: state.tracks });
+    notifySidebar();
   });
 });
