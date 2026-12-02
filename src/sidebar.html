@@ -113,7 +113,40 @@
     }
     .vol-row label { width: 50px; flex-shrink: 0; }
     .vol-row input[type="range"] { flex: 1; }
-    .vol-row .vol-val { width: 42px; text-align: right; flex-shrink: 0; font-size: 11px; }
+    .vol-edit {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      width: 54px;
+      flex-shrink: 0;
+    }
+    .vol-input {
+      width: 40px;
+      min-width: 0;
+      padding: 1px 2px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: inherit;
+      font-family: inherit;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      appearance: textfield;
+      -webkit-appearance: textfield;
+    }
+    .vol-input::-webkit-inner-spin-button,
+    .vol-input::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .vol-input:hover,
+    .vol-input:focus {
+      border-color: rgba(127,127,127,0.35);
+      background: rgba(127,127,127,0.1);
+      outline: none;
+    }
+    .vol-suffix { width: 10px; flex-shrink: 0; font-size: 11px; color: rgba(127,127,127,1); }
     .track.unselected .vol-row { opacity: 0.4; }
     .empty { margin-top: 4px; }
     .status {
@@ -146,7 +179,7 @@
     </div>
     <div id="trackList"></div>
     <p class="small empty" id="emptyHint">No audio tracks found.</p>
-    <p class="small" id="volumeHint" style="margin-top:6px;" hidden>Volume can be boosted up to 300%.</p>
+    <p class="small" id="volumeHint" style="margin-top:6px;" hidden>Type a percentage or use the slider; volume can be boosted up to 300%.</p>
   </div>
 
   <p class="small status" id="status" hidden></p>
@@ -201,8 +234,10 @@
       trackListEl.querySelectorAll('.track').forEach((row) => {
         const checkbox = row.querySelector('.track-check');
         const slider = row.querySelector('.vol-slider');
+        const volInput = row.querySelector('.vol-input');
         row.classList.toggle('unselected', !checkbox.checked);
         slider.disabled = !checkbox.checked;
+        volInput.disabled = !checkbox.checked;
       });
 
       const hasTracks = tracks.length > 0;
@@ -284,18 +319,79 @@
         slider.value = '100';
         slider.title = 'Up to 300% (100% = original volume)';
 
-        const volValue = document.createElement('span');
-        volValue.className = 'vol-val';
-        volValue.textContent = '100%';
+        const volEdit = document.createElement('span');
+        volEdit.className = 'vol-edit';
+
+        const volInput = document.createElement('input');
+        volInput.type = 'number';
+        volInput.className = 'vol-input';
+        volInput.min = '0';
+        volInput.max = String(MAX_VOLUME);
+        volInput.step = '1';
+        volInput.value = '100';
+        volInput.dataset.committed = '100';
+        volInput.title = 'Type a percentage (0-300), then press Enter or click away';
+        volInput.setAttribute('aria-label', 'Volume percentage');
+
+        const volSuffix = document.createElement('span');
+        volSuffix.className = 'vol-suffix';
+        volSuffix.textContent = '%';
+
+        volEdit.appendChild(volInput);
+        volEdit.appendChild(volSuffix);
+
+        function commitVolume() {
+          const text = volInput.value.trim();
+          const committed = Number(volInput.dataset.committed);
+          let value = text === '' ? committed : Number(text);
+          if (!Number.isFinite(value)) value = committed;
+          if (!Number.isFinite(value)) value = Number(slider.value);
+
+          value = Math.round(Math.max(0, Math.min(MAX_VOLUME, value)));
+          const next = String(value);
+          volInput.value = next;
+          slider.value = next;
+
+          if (volInput.dataset.committed !== next) {
+            volInput.dataset.committed = next;
+            apply();
+          }
+        }
 
         slider.addEventListener('input', (e) => {
-          volValue.textContent = e.target.value + '%';
+          volInput.value = e.target.value;
         });
-        slider.addEventListener('change', apply);
+        slider.addEventListener('change', () => {
+          volInput.value = slider.value;
+          volInput.dataset.committed = slider.value;
+          apply();
+        });
+
+        volInput.addEventListener('focus', () => volInput.select());
+        volInput.addEventListener('input', () => {
+          if (volInput.value.trim() === '') return;
+          const value = Number(volInput.value);
+          if (Number.isFinite(value)) {
+            slider.value = String(Math.round(Math.max(0, Math.min(MAX_VOLUME, value))));
+          }
+        });
+        volInput.addEventListener('change', commitVolume);
+        volInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitVolume();
+            volInput.blur();
+          } else if (e.key === 'Escape') {
+            const committed = volInput.dataset.committed || '100';
+            volInput.value = committed;
+            slider.value = committed;
+            volInput.blur();
+          }
+        });
 
         volRow.appendChild(volLabel);
         volRow.appendChild(slider);
-        volRow.appendChild(volValue);
+        volRow.appendChild(volEdit);
 
         row.appendChild(label);
         row.appendChild(volRow);
@@ -319,7 +415,7 @@
         const id = Number(row.dataset.id);
         const checkbox = row.querySelector('.track-check');
         const slider = row.querySelector('.vol-slider');
-        const volValue = row.querySelector('.vol-val');
+        const volInput = row.querySelector('.vol-input');
 
         checkbox.checked = ids.has(id);
 
@@ -329,7 +425,8 @@
           : 1;
         const percent = Math.round(volume * 100);
         slider.value = String(percent);
-        volValue.textContent = percent + '%';
+        volInput.value = String(percent);
+        volInput.dataset.committed = String(percent);
       });
 
       updateRows();

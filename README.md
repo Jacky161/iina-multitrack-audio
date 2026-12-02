@@ -40,7 +40,7 @@ If you previously installed the old Bilingual Audio plugin, remove its folder fr
 1. Open a video with one or more audio tracks in IINA
 2. Open the **Multi-Track Audio** sidebar (View menu → right sidebar, or the "Show Multi-Track Audio" menu item added by the plugin)
 3. Check the audio tracks you want to hear together
-4. Adjust each track's **Volume** slider (0–300%) to balance the mix; values above 100% amplify the track
+4. Adjust each track's volume with the slider, or type a percentage into the box next to it and press Enter or click away (0–300%); values above 100% amplify the track
 5. Toggle **Mix audio tracks** on to play them together, or off to return to normal single-track playback
 
 You can build a selection while mixing is off; it takes effect when you turn mixing on. The selection and volumes are remembered per file. The plugin menu also includes a checkable list of audio tracks and a `Ctrl+Shift+B` shortcut for toggling the mix.
