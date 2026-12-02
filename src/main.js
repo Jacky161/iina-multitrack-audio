@@ -2,10 +2,12 @@ const { core, mpv, sidebar, menu, event, preferences, file, console } = iina;
 
 // ─── State ──────────────────────────────────────────────────────────────────
 
+const MAX_TRACK_VOLUME = 3;
+
 const state = {
   tracks: [],
   trackIds: [],      // Audio track ids selected for playback
-  volumes: {},       // Track id -> volume (0..1)
+  volumes: {},       // Track id -> volume multiplier (0..3)
   enabled: false,
   savedAid: null,    // Track to restore when mixing is turned off
   reloading: false,
@@ -41,7 +43,7 @@ function loadSelection(path) {
 
 function clampVolume(value) {
   const n = Number(value);
-  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+  return Number.isFinite(n) ? Math.max(0, Math.min(MAX_TRACK_VOLUME, n)) : 1;
 }
 
 // Accept both the current save format and the old left/right channel format.

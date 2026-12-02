@@ -59,12 +59,13 @@ No `global.js` — sidebar is only available in the main entry.
 
 ```
 [aid1]aformat=channel_layouts=stereo,volume=1.0000[mix0];
-[aid2]aformat=channel_layouts=stereo,volume=0.8000[mix1];
+[aid2]aformat=channel_layouts=stereo,volume=1.5000[mix1];
 [mix0][mix1]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[ao]
 ```
 
 - Force each input to stereo with `aformat` so mono, stereo, and surround tracks all negotiate cleanly.
 - `amix` sums every selected track into the same stereo output; there is no channel separation.
+- The `volume` filter accepts values above 1.0, which amplifies a track. The plugin clamps values to `0..3` and the sidebar exposes that as a 0–300% slider.
 - `normalize=0` keeps the per-track volume levels (and the volume sliders) meaningful. `amix` defaults to normalizing each input by the input count, which would make the mix quieter each time a track is added.
 - `duration=longest` keeps the remaining tracks playing if one ends; `dropout_transition=0` avoids a volume ramp when that happens.
 - With a single selected track, use a direct chain ending in `[ao]` instead of `amix`.
@@ -81,7 +82,7 @@ Setting `lavfi-complex` mid-playback causes a 2-10s forward jump (audio decoder 
 
 ### Per-file persistence
 
-Selections and per-track volumes are saved to `@data/selections.json` keyed by the file path. The graph is rebuilt from the saved state in the `on_load` hook so a remembered mix starts without a silence gap.
+Selections and per-track volumes (stored as multipliers from 0 to 3) are saved to `@data/selections.json` keyed by the file path. The graph is rebuilt from the saved state in the `on_load` hook so a remembered mix starts without a silence gap.
 
 ## Sidebar styling (from opensub plugin)
 

@@ -8,11 +8,11 @@ The plugin uses mpv's [`--lavfi-complex`](https://mpv.io/manual/stable/#options-
 
 ```
 [aid1]aformat=channel_layouts=stereo,volume=1.0000[mix0];
-[aid2]aformat=channel_layouts=stereo,volume=0.8000[mix1];
+[aid2]aformat=channel_layouts=stereo,volume=1.5000[mix1];
 [mix0][mix1]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[ao]
 ```
 
-All selected tracks play together in both channels — there is no left/right channel separation. When mixing is off, the filter is cleared and normal single-track playback resumes.
+A volume value above `1.0000` amplifies the track, so the slider can boost a quiet track up to 300%. All selected tracks play together in both channels — there is no left/right channel separation. When mixing is off, the filter is cleared and normal single-track playback resumes.
 
 Changing the selection mid-playback reloads the file at the current position so the filter is in place before audio starts, avoiding the audio decoder resync jump. Playback stays paused if it was paused before the reload.
 
@@ -40,12 +40,12 @@ If you previously installed the old Bilingual Audio plugin, remove its folder fr
 1. Open a video with one or more audio tracks in IINA
 2. Open the **Multi-Track Audio** sidebar (View menu → right sidebar, or the "Show Multi-Track Audio" menu item added by the plugin)
 3. Check the audio tracks you want to hear together
-4. Adjust each track's **Volume** slider to balance the mix
+4. Adjust each track's **Volume** slider (0–300%) to balance the mix; values above 100% amplify the track
 5. Toggle **Mix audio tracks** on to play them together, or off to return to normal single-track playback
 
 You can build a selection while mixing is off; it takes effect when you turn mixing on. The selection and volumes are remembered per file. The plugin menu also includes a checkable list of audio tracks and a `Ctrl+Shift+B` shortcut for toggling the mix.
 
-Since selected tracks are summed, loud tracks can clip when combined. Lower the volume of one or both tracks if the mix sounds distorted.
+Since selected tracks are summed and can be amplified up to 300%, loud tracks can clip when combined or boosted. Lower the volume of one or both tracks if the mix sounds distorted.
 
 ## Preferences
 

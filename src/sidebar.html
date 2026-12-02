@@ -113,7 +113,7 @@
     }
     .vol-row label { width: 50px; flex-shrink: 0; }
     .vol-row input[type="range"] { flex: 1; }
-    .vol-row .vol-val { width: 36px; text-align: right; flex-shrink: 0; font-size: 11px; }
+    .vol-row .vol-val { width: 42px; text-align: right; flex-shrink: 0; font-size: 11px; }
     .track.unselected .vol-row { opacity: 0.4; }
     .empty { margin-top: 4px; }
     .status {
@@ -146,6 +146,7 @@
     </div>
     <div id="trackList"></div>
     <p class="small empty" id="emptyHint">No audio tracks found.</p>
+    <p class="small" id="volumeHint" style="margin-top:6px;" hidden>Volume can be boosted up to 300%.</p>
   </div>
 
   <p class="small status" id="status" hidden></p>
@@ -154,9 +155,12 @@
     const mixToggle = document.getElementById('mixToggle');
     const trackListEl = document.getElementById('trackList');
     const emptyHint = document.getElementById('emptyHint');
+    const volumeHint = document.getElementById('volumeHint');
     const selectAllBtn = document.getElementById('selectAllBtn');
     const selectNoneBtn = document.getElementById('selectNoneBtn');
     const statusEl = document.getElementById('status');
+
+    const MAX_VOLUME = 300;
 
     let tracks = [];
     let suppressApply = false;
@@ -276,8 +280,9 @@
         slider.id = sliderId;
         slider.className = 'vol-slider';
         slider.min = '0';
-        slider.max = '100';
+        slider.max = String(MAX_VOLUME);
         slider.value = '100';
+        slider.title = 'Up to 300% (100% = original volume)';
 
         const volValue = document.createElement('span');
         volValue.className = 'vol-val';
@@ -298,6 +303,7 @@
       });
 
       emptyHint.hidden = tracks.length > 0;
+      volumeHint.hidden = tracks.length === 0;
       updateRows();
     }
 
@@ -318,7 +324,9 @@
         checkbox.checked = ids.has(id);
 
         const rawVolume = volumes[id] !== undefined ? Number(volumes[id]) : 1;
-        const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 1;
+        const volume = Number.isFinite(rawVolume)
+          ? Math.max(0, Math.min(MAX_VOLUME / 100, rawVolume))
+          : 1;
         const percent = Math.round(volume * 100);
         slider.value = String(percent);
         volValue.textContent = percent + '%';

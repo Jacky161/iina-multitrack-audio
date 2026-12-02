@@ -1,14 +1,14 @@
 {
   "name": "Multi-Track Audio",
   "identifier": "com.bilingual-audio.iina-plugin",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": {
     "name": "Sergey Pashkevich",
     "email": "serg.pash99@gmail.com",
     "url": "https://github.com/glechic/iina-bilingual-audio"
   },
   "entry": "main.js",
-  "description": "Play one or more audio tracks together at the same time, with per-track volume control",
+  "description": "Play one or more audio tracks together at the same time, with per-track volume control up to 300%",
   "sidebarTab": {
     "name": "Multi-Track Audio"
   },

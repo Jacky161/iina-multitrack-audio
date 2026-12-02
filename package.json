@@ -1,7 +1,7 @@
 {
   "name": "iina-multi-track-audio",
-  "version": "0.2.0",
-  "description": "A plugin for [IINA](https://iina.io/) that plays one or more audio tracks together by mixing them with mpv's `lavfi-complex` filter.",
+  "version": "0.3.0",
+  "description": "A plugin for [IINA](https://iina.io/) that plays one or more audio tracks together by mixing them with mpv's `lavfi-complex` filter, with per-track volume up to 300%.",
   "main": "src/main.js",
   "scripts": {
     "install-plugin": "rm -rf ~/Library/Application\\ Support/com.colliderli.iina/plugins/MultiTrackAudio.iinaplugin && cp -R src ~/Library/Application\\ Support/com.colliderli.iina/plugins/MultiTrackAudio.iinaplugin",
