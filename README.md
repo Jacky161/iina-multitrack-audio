@@ -43,7 +43,7 @@ If you previously installed the old Bilingual Audio plugin, remove its folder fr
 4. Adjust each track's volume with the slider, or type a percentage into the box next to it and press Enter or click away (0–300%); values above 100% amplify the track
 5. Toggle **Mix audio tracks** on to play them together, or off to return to normal single-track playback
 
-You can build a selection while mixing is off; it takes effect when you turn mixing on. The selection and volumes are remembered per file. The plugin menu also includes a checkable list of audio tracks and a `Ctrl+Shift+B` shortcut for toggling the mix.
+You can build a selection while mixing is off; it takes effect when you turn mixing on. The selection and volumes are remembered per file unless history saving is disabled in Preferences. The plugin menu also includes a checkable list of audio tracks and a `Ctrl+Shift+B` shortcut for toggling the mix.
 
 Since selected tracks are summed and can be amplified up to 300%, loud tracks can clip when combined or boosted. Lower the volume of one or both tracks if the mix sounds distorted.
 
@@ -52,6 +52,17 @@ Since selected tracks are summed and can be amplified up to 300%, loud tracks ca
 Access via **IINA → Preferences → Plugins → Multi-Track Audio**:
 
 - **Auto-show sidebar for files with multiple audio tracks** — automatically reveal the Multi-Track Audio sidebar when a file with more than one audio track is opened
+- **Save track selections and volumes for each file** — remember each file's selected tracks and per-track volumes. Disabling this stops both reading and writing saved history, without deleting existing entries.
+
+## Saved history
+
+By default, the plugin stores per-file selections and volumes in:
+
+```
+~/Library/Application Support/com.colliderli.iina/plugins/.data/com.multitrack-audio.iina-plugin/selections.json
+```
+
+The sidebar's **Clear Saved History** button removes all entries after a confirmation click. Clearing history does not change the currently playing mix.
 
 ## Development
 

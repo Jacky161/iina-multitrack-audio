@@ -20,6 +20,10 @@ const state = {
 
 const SELECTIONS_FILE = '@data/selections.json';
 
+function sessionSavingEnabled() {
+  return preferences.get('save_sessions') !== false;
+}
+
 function loadAll() {
   try {
     return file.exists(SELECTIONS_FILE) ? JSON.parse(file.read(SELECTIONS_FILE) || '{}') : {};
@@ -38,7 +42,19 @@ function saveSelection(path, selection) {
 }
 
 function loadSelection(path) {
-  return path ? normalizeSelection(loadAll()[path] || null) : null;
+  if (!path || !sessionSavingEnabled()) return null;
+  return normalizeSelection(loadAll()[path] || null);
+}
+
+function clearHistory() {
+  try {
+    file.write(SELECTIONS_FILE, '{}');
+    console.log('Cleared saved history');
+    return true;
+  } catch (e) {
+    console.log('Failed clearing saved history:', e);
+    return false;
+  }
 }
 
 function clampVolume(value) {
@@ -87,6 +103,8 @@ function normalizeSelection(saved) {
 }
 
 function persistCurrent() {
+  if (!sessionSavingEnabled()) return;
+
   saveSelection(mpv.getString('path'), {
     enabled: state.enabled,
     trackIds: state.trackIds.slice(),
@@ -274,6 +292,7 @@ function notifySidebar() {
     enabled: state.enabled,
     trackIds: state.trackIds,
     volumes: state.volumes,
+    saveSessions: sessionSavingEnabled(),
   });
 }
 
@@ -464,6 +483,11 @@ event.on('iina.window-loaded', () => {
       console.log('apply-mix error:', e);
       sidebar.postMessage('mix-result', { success: false, message: 'Error: ' + e });
     }
+  });
+
+  sidebar.onMessage('clear-history', () => {
+    const success = clearHistory();
+    sidebar.postMessage('history-cleared', { success });
   });
 
   sidebar.onMessage('sidebar-ready', () => {

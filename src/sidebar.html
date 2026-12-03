@@ -149,6 +149,15 @@
     .vol-suffix { width: 10px; flex-shrink: 0; font-size: 11px; color: rgba(127,127,127,1); }
     .track.unselected .vol-row { opacity: 0.4; }
     .empty { margin-top: 4px; }
+    .history-section { margin-top: 12px; }
+    .history-btn { margin-top: 6px; }
+    .history-btn.confirm {
+      color: #ff3b30;
+      border-color: rgba(255,59,48,0.45);
+      background: rgba(255,59,48,0.1);
+    }
+    .history-status { margin-top: 6px; color: rgba(127,127,127,1); }
+    .history-status.error { color: #ff3b30; }
     .status {
       margin-top: 10px;
       padding: 6px 8px;
@@ -182,6 +191,15 @@
     <p class="small" id="volumeHint" style="margin-top:6px;" hidden>Type a percentage or use the slider; volume can be boosted up to 300%.</p>
   </div>
 
+  <hr style="border:none; border-top:1px solid rgba(127,127,127,0.2); margin:12px 0;">
+
+  <div class="section history-section">
+    <p class="section-title">Saved history</p>
+    <p class="small" id="historyHint">Selections and volumes are remembered per file.</p>
+    <button type="button" class="mini-btn history-btn" id="clearHistoryBtn">Clear Saved History</button>
+    <p class="small history-status" id="historyStatus" hidden></p>
+  </div>
+
   <p class="small status" id="status" hidden></p>
 
   <script>
@@ -191,12 +209,17 @@
     const volumeHint = document.getElementById('volumeHint');
     const selectAllBtn = document.getElementById('selectAllBtn');
     const selectNoneBtn = document.getElementById('selectNoneBtn');
+    const historyHint = document.getElementById('historyHint');
+    const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+    const historyStatus = document.getElementById('historyStatus');
     const statusEl = document.getElementById('status');
 
     const MAX_VOLUME = 300;
 
     let tracks = [];
     let suppressApply = false;
+    let clearHistoryTimer = null;
+    let historyStatusTimer = null;
 
     function trackId(track, index) {
       const id = Number(track.id !== undefined ? track.id : (index + 1));
@@ -411,6 +434,10 @@
       const ids = new Set((nextState.trackIds || []).map((id) => Number(id)));
       const volumes = nextState.volumes || {};
 
+      historyHint.textContent = nextState.saveSessions === false
+        ? 'Session saving is disabled in Preferences.'
+        : 'Selections and volumes are remembered per file.';
+
       trackListEl.querySelectorAll('.track').forEach((row) => {
         const id = Number(row.dataset.id);
         const checkbox = row.querySelector('.track-check');
@@ -452,6 +479,43 @@
       apply();
     });
 
+    function resetClearHistoryButton() {
+      if (clearHistoryTimer !== null) {
+        clearTimeout(clearHistoryTimer);
+        clearHistoryTimer = null;
+      }
+      clearHistoryBtn.classList.remove('confirm');
+      clearHistoryBtn.textContent = 'Clear Saved History';
+    }
+
+    function showHistoryStatus(message, isError) {
+      if (historyStatusTimer !== null) {
+        clearTimeout(historyStatusTimer);
+        historyStatusTimer = null;
+      }
+      historyStatus.textContent = message;
+      historyStatus.classList.toggle('error', !!isError);
+      historyStatus.hidden = false;
+      historyStatusTimer = setTimeout(() => {
+        historyStatus.hidden = true;
+        historyStatusTimer = null;
+      }, 4000);
+    }
+
+    clearHistoryBtn.addEventListener('click', () => {
+      if (!clearHistoryBtn.classList.contains('confirm')) {
+        clearHistoryBtn.classList.add('confirm');
+        clearHistoryBtn.textContent = 'Click again to confirm';
+        clearHistoryTimer = setTimeout(resetClearHistoryButton, 3000);
+        return;
+      }
+
+      resetClearHistoryButton();
+      if (iina && iina.postMessage) {
+        iina.postMessage('clear-history', {});
+      }
+    });
+
     if (iina && iina.onMessage) {
       iina.onMessage('tracks-loaded', (data) => renderTracks(data.tracks));
       iina.onMessage('mix-state', (data) => restoreState(data));
@@ -461,6 +525,13 @@
           statusEl.hidden = false;
         } else {
           statusEl.hidden = true;
+        }
+      });
+      iina.onMessage('history-cleared', (data) => {
+        if (data && data.success) {
+          showHistoryStatus('Saved history cleared.', false);
+        } else {
+          showHistoryStatus('Could not clear saved history.', true);
         }
       });
     }

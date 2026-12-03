@@ -82,7 +82,11 @@ Setting `lavfi-complex` mid-playback causes a 2-10s forward jump (audio decoder 
 
 ### Per-file persistence
 
-Selections and per-track volumes (stored as multipliers from 0 to 3) are saved to `@data/selections.json` keyed by the file path. The graph is rebuilt from the saved state in the `on_load` hook so a remembered mix starts without a silence gap.
+Selections and per-track volumes (stored as multipliers from 0 to 3) are saved to `@data/selections.json` keyed by the file path. For this plugin, `@data` resolves to `~/Library/Application Support/com.colliderli.iina/plugins/.data/com.multitrack-audio.iina-plugin/`. The graph is rebuilt from the saved state in the `on_load` hook so a remembered mix starts without a silence gap.
+
+- The `save_sessions` preference gates both reading and writing history.
+- The sidebar's **Clear Saved History** button writes an empty `{}` object to the selections file.
+- History is keyed by the media file's absolute path, so renaming or moving a file starts a fresh entry.
 
 ## Sidebar styling (from opensub plugin)
 
