@@ -1,5 +1,10 @@
 # IINA Multi-Track Audio Plugin
 
+An [MPV version](https://github.com/Jacky161/mpv-multitrack-audio) is also available.
+
+> [!NOTE]
+> This plugin was developed using AI. It works for me, and I have made it public here in hopes it will be useful for others, as I could not really find any other plugins for this.
+
 A plugin for [IINA](https://iina.io/) that plays one or more audio tracks together at the same time. Each selected track is mixed into the same stereo output, so you can listen to a recording's Desktop Audio and Microphone channels simultaneously instead of switching between them.
 
 ## How it works
@@ -23,8 +28,6 @@ Changing the selection mid-playback reloads the file at the current position so 
 1. Download `MultiTrackAudio.iinaplgz` from the releases page
 2. Open the `.iinaplgz` file with IINA
 3. Restart IINA
-
-If you previously installed the old Bilingual Audio plugin, remove its folder from IINA's plugins directory first.
 
 ### Method 2: From source
 
